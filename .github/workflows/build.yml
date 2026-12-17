@@ -16,17 +16,15 @@ jobs:
 
       - name: Unzip Android project
         run: |
-          echo "Файлы в корне репозитория:"
-          ls -la
           TARGET_ZIP=""
-          for z in sklad-terminal-v43.zip *.zip; do
-            if [ -f "$z" ] && unzip -l "$z" | grep -q "settings.gradle"; then
+          for z in $(ls -1 *.zip 2>/dev/null | sort -r); do
+            if unzip -l "$z" | grep -q "settings.gradle"; then
               TARGET_ZIP="$z"
               break
             fi
           done
           if [ -z "$TARGET_ZIP" ]; then
-            echo "ОШИБКА: не найден zip с проектом Android (нужен sklad-terminal-v43.zip)!"
+            echo "ОШИБКА: не найден zip с проектом Android!"
             exit 1
           fi
           echo "Распаковка: $TARGET_ZIP"
@@ -34,14 +32,25 @@ jobs:
           GRADLE_DIR=$(dirname "$(find android-project -name 'settings.gradle*' | head -n 1)")
           echo "GRADLE_DIR=$GRADLE_DIR" >> "$GITHUB_ENV"
 
+          # Автоматически вытаскиваем версию из app/build.gradle.kts (например, 5.2)
+          BASE_VER=$(grep -oE 'versionName\s*=\s*"[0-9]+\.[0-9]+' "$GRADLE_DIR/app/build.gradle.kts" | grep -oE '[0-9]+\.[0-9]+' | head -n 1)
+          if [ -z "$BASE_VER" ]; then
+            BASE_VER="1.0"
+          fi
+          FULL_VER="${BASE_VER}.${{ github.run_number }}"
+          echo "FULL_VER=$FULL_VER" >> "$GITHUB_ENV"
+          echo "Определена версия: v$FULL_VER"
+
       - name: Decode Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$GRADLE_DIR/release.jks"
+            echo "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 --decode > "$GRADLE_DIR/release.jks"
             echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/$GRADLE_DIR/release.jks" >> "$GITHUB_ENV"
+            echo "Keystore decoded OK: $(wc -c < "$GRADLE_DIR/release.jks") bytes"
           else
+            echo "WARNING: KEYSTORE_BASE64 пуст, используется временный debug-ключ!"
             echo "KEYSTORE_FILE=" >> "$GITHUB_ENV"
           fi
 
@@ -67,11 +76,11 @@ jobs:
       - name: Prepare APK name
         run: |
           APK_PATH=$(find "$GRADLE_DIR/app/build/outputs/apk/release" -name "*.apk" | head -n 1)
-          cp "$APK_PATH" "SkladTerminal-v4.3.${{ github.run_number }}.apk"
+          cp "$APK_PATH" "SkladTerminal-v${FULL_VER}.apk"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.3.${{ github.run_number }}
-          name: СКЛАД // ТЕРМИНАЛ v4.3.${{ github.run_number }}
-          files: SkladTerminal-v4.3.${{ github.run_number }}.apk
+          tag_name: v${{ env.FULL_VER }}
+          name: СКЛАД // ПРО v${{ env.FULL_VER }}
+          files: SkladTerminal-v${{ env.FULL_VER }}.apk
