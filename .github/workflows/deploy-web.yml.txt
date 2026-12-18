@@ -1,0 +1,57 @@
+name: Deploy Web App (iPhone PWA)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Web App from latest Android ZIP
+        run: |
+          TARGET_ZIP=""
+          for z in $(ls -1 *.zip 2>/dev/null | sort -Vr); do
+            if unzip -l "$z" | grep -q "app/src/main/assets/index.html"; then
+              TARGET_ZIP="$z"
+              break
+            fi
+          done
+          if [ -z "$TARGET_ZIP" ]; then
+            echo "ОШИБКА: не найден zip с app/src/main/assets/index.html!"
+            exit 1
+          fi
+          echo "Публикация веб-версии из: $TARGET_ZIP"
+          mkdir -p _tmp_extract _site
+          unzip -o "$TARGET_ZIP" "app/src/main/assets/*" -d _tmp_extract
+          cp -r _tmp_extract/app/src/main/assets/* _site/
+          touch _site/.nojekyll
+          ls -la _site/
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
